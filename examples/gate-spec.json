@@ -1,0 +1,20 @@
+{
+  "id": "STORY-1",
+  "approved": true,
+  "approval_evidence": "approved-plan.md#story-1",
+  "outcome": "Customer receives zero for an empty total",
+  "base": "REPLACE_WITH_40_HEX_CURRENT_REMOTE_MAIN",
+  "head": "REPLACE_WITH_40_HEX_REVIEWED_PR_HEAD",
+  "head_branch": "fleet/story-1",
+  "pr": 1,
+  "implementer_session": "actual-implementation-session-id",
+  "scope": ["total.py", "tests/check.py"],
+  "checks": [["python3", "-B", "tests/check.py"]],
+  "test_contract": {
+    "session": "different-actual-test-author-session-id",
+    "commit": "REPLACE_WITH_40_HEX_TESTS_ONLY_BASELINE_COMMIT",
+    "paths": ["tests/check.py"],
+    "red_command": ["python3", "-B", "tests/check.py"],
+    "red_expected": "empty total must be zero"
+  }
+}

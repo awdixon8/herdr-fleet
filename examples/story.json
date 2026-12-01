@@ -1,0 +1,16 @@
+{
+  "id": "EXAMPLE-1",
+  "approved": true,
+  "approval_evidence": "user-approved-plan.md#example-1",
+  "outcome": "Customer sees a total for an empty input without an error",
+  "owner": "implementer",
+  "stage": "ready",
+  "scope": ["src/total.py", "tests/test_total.py"],
+  "acceptance": ["Empty input returns zero", "Existing nonempty behavior is preserved"],
+  "dependencies": [],
+  "tests": ["tests/test_total.py"],
+  "checks": [["python3", "-m", "unittest", "discover", "-s", "tests"]],
+  "demo": "Show the customer the empty-input total and one ordinary total",
+  "blocked": "",
+  "next_step": "Separate test session captures RED before implementation"
+}
