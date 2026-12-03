@@ -94,8 +94,8 @@ def plan(p, profile_path, home):
     reach = {"*": "deny", str(trees): "allow", str(trees) + "/*": "allow",
              **{x: "allow" for repo in p["repositories"].values() for x in (repo["path"], repo["path"] + "/*")}}
     for kind in ("lead", "reviewer", "test"):
-        if list(kinds.values()).count(kind) != 1:
-            raise ValueError(f"Exactly one {kind} role is required")
+        if kind not in kinds.values():
+            raise ValueError(f"At least one {kind} role is required")
 
     for role, kind in kinds.items():
         config = p["roles"][role]
@@ -129,7 +129,7 @@ kept by the installer. Start any role, yourself included, with
                                      else json.dumps(MANAGER_SETTINGS, indent=2) + "\n")
             continue
         native = kind in ("lead", "reviewer")
-        if runtime != ("claude" if native else "opencode"):
+        if runtime not in (("claude",) if native else ("opencode", "codex")):
             raise ValueError(f"No install adapter for {kind} on {runtime}; do not claim support")
         name = fleet.agent_name(p, role)
         path = home / (".claude/agents" if native else ".config/opencode/agents") / f"{name}.md"
@@ -163,6 +163,12 @@ cannot stage, check, publish or merge.
 """
         if kind == "test":
             body += "\nYou have no board credential: give the lead your test contract in your final message; the lead records it.\n"
+
+        if runtime == "codex":
+            body += ("\nIf the workspace sandbox blocks Git metadata writes, leave your scoped changes in the "
+                     "assigned worktree and ask the lead to record the commit. Never bypass the sandbox.\n")
+            output[home / ".config/fleet-kit" / f"{name}.md"] = body
+            continue
 
         if native:
             head = frontmatter(path.read_text()) if path.exists() else fleet.front(p, role)
@@ -218,7 +224,12 @@ cannot stage, check, publish or merge.
                        "bash": {"*": "allow", "* push*": "deny", "*git merge*": "deny", "* merge*": "deny", "*git rebase*": "deny",
                                 "*git reset*": "deny", "*gh pr merge*": "deny", "*--force*": "deny"},
                        "task": "deny"}
-            head = frontmatter(path.read_text()) if path.exists() else fleet.front(p, role, starter)
+            head = fleet.front(p, role, starter)
+            model_fields = r"^(?:model|variant):[^\n]*\n"
+            binding = "".join(re.findall(model_fields, head, flags=re.M))
+            if path.exists():
+                head = frontmatter(path.read_text())
+            head = head[:4] + binding + re.sub(model_fields, "", head[4:], flags=re.M)
             head = protect_writer(head, denied_paths, KIT_WRITER_SHELL)
         output[path] = head + "\n" + body
 
@@ -227,35 +238,50 @@ cannot stage, check, publish or merge.
             "#!/usr/bin/env python3\nimport os, sys\n"
             f"os.execvp('python3', ['python3', {str(kit / 'fleet.py')!r}, '--profile', {str(profile_path)!r}, 'gate-{short}', *sys.argv[1:]])\n")
     output[launch] = f'''#!/usr/bin/env python3
-import argparse, json, os
+import argparse, json, os, sys
 from pathlib import Path
-config = json.loads(Path({str(profile_path)!r}).read_text())
+sys.path.insert(0, {str(kit)!r})
+import fleet
+config = fleet.profile({str(profile_path)!r})
 p = argparse.ArgumentParser(allow_abbrev=False, epilog="Further options go to a Claude Code role's client unchanged.")
 p.add_argument("role", choices=sorted(config["roles"]))
 p.add_argument("--cwd")
 p.add_argument("--session")
 a, extra = p.parse_known_args()
 role = config["roles"][a.role]
-kind = role.get("kind") or (a.role if a.role in {fleet.KINDS!r} else "implementer")
-agent = role.get("agent") or ("fleet-review" if kind == "reviewer" else "fleet-" + a.role)
-if role["runtime"] == "codex":
-    if kind != "manager" or extra: p.error("Codex is only configured for the manager, with --cwd and --session")
+kind = fleet.role_kind(config, a.role)
+agent = fleet.agent_name(config, a.role)
+runtime = role["runtime"]
+if runtime == "opencode" or (runtime == "codex" and kind in ("test", "implementer")):
+    if extra or not a.cwd: p.error("this role takes --cwd <its worktree> and optionally --session")
+    root = Path(config["worktree_root"]).resolve()
+    cwd = Path(a.cwd).expanduser().resolve()
+    if not cwd.is_dir() or not cwd.is_relative_to(root / a.role):
+        raise SystemExit("Assigned role worktree required")
+    if not (cwd / ".git").exists():
+        raise SystemExit("A repository checkout is required")
+else:
     cwd = Path(a.cwd or config["workspace"]).expanduser().resolve()
-    instructions = Path({str(home / ".config/fleet-kit")!r}) / (agent + ".md")
     if not cwd.is_dir(): raise SystemExit("Working folder not found")
-    if not instructions.is_file(): raise SystemExit("The Codex manager instructions are missing; install the profile")
+if runtime == "codex":
+    if kind not in ("manager", "test", "implementer") or extra: p.error("Codex role takes only --cwd and --session")
+    instructions = Path({str(home / ".config/fleet-kit")!r}) / (agent + ".md")
+    if not instructions.is_file(): raise SystemExit("The Codex role instructions are missing; install the profile")
     for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL"):
         os.environ.pop(name, None)
     cmd = ["codex"]
-    if a.session: cmd += ["resume", a.session]
+    if a.session: cmd += ["resume"]
     cmd += ["-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"',
             "-c", "developer_instructions=" + json.dumps(instructions.read_text(encoding="utf-8"), ensure_ascii=False)]
     if role.get("model"): cmd += ["--model", role["model"]]
     if role.get("effort"): cmd += ["-c", "model_reasoning_effort=" + json.dumps(role["effort"])]
-elif role["runtime"] == "claude":
-    cwd = Path(a.cwd or config["workspace"]).expanduser().resolve()
+    if kind != "manager":
+        cmd += ["--cd", str(cwd), "--sandbox", "workspace-write", "--ask-for-approval", "never",
+                "-c", "sandbox_workspace_write.writable_roots=[]",
+                "-c", "sandbox_workspace_write.network_access=false"]
+    if a.session: cmd += ["--", a.session]
+elif runtime == "claude":
     settings = Path({str(home / ".claude")!r}) / (agent + ".settings.json")
-    if not cwd.is_dir(): raise SystemExit("Working folder not found")
     if not settings.is_file(): raise SystemExit("This role's settings file is missing")
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
         os.environ.pop(name, None)
@@ -266,15 +292,7 @@ elif role["runtime"] == "claude":
                         ("--resume", a.session)):
         if value: cmd += [flag, value]
     cmd += extra
-else:
-    if extra or not a.cwd: p.error("an OpenCode role takes --cwd <its worktree> and optionally --session")
-    root = Path(config["worktree_root"]).expanduser().resolve()
-    cwd = Path(a.cwd).expanduser().resolve()
-    if not cwd.is_dir() or not cwd.is_relative_to(root / a.role):
-        raise SystemExit("Assigned role worktree required")
-    if not (cwd / ".git").exists():
-        # Outside a checkout the client matches paths differently and absolute denies stop applying.
-        raise SystemExit("A repository checkout is required")
+elif runtime == "opencode":
     for name in ("OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG_DIR"):
         os.environ.pop(name, None)
     more = role.get("opencode_config")
@@ -287,6 +305,8 @@ else:
     os.environ["OPENCODE_CONFIG_CONTENT"] = json.dumps({{"default_agent": agent}})
     cmd = ["opencode", "--standalone"]
     if a.session: cmd += ["--session", a.session]
+else:
+    p.error("Unsupported runtime")
 os.chdir(cwd)
 os.execvp(cmd[0], cmd)
 '''

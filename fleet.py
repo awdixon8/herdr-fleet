@@ -70,6 +70,27 @@ def profile(path):
     d = load(path)
     if d.get("schema") != 1 or d.get("source_of_truth") not in ("board", "files"):
         raise ValueError("Unknown machine-profile schema/status authority")
+    if "role_models" in d:
+        if "roles" in d:
+            raise ValueError("Use either role_models or legacy roles")
+        d["roles"] = {}
+        for kind, assignments in d.pop("role_models").items():
+            if kind not in KINDS:
+                raise ValueError(f"Unknown role kind: {kind}")
+            for role, config in assignments.items():
+                if role in d["roles"]:
+                    raise ValueError(f"Duplicate role name: {role}")
+                d["roles"][role] = dict(config, kind=kind)
+    names = set()
+    for role, config in d.get("roles", {}).items():
+        identifier(role)
+        kind = role_kind(d, role)
+        name = (config["runtime"], identifier(agent_name(d, role)))
+        if name in names:
+            raise ValueError(f"Duplicate {name[0]} agent name: {name[1]}")
+        names.add(name)
+        if config["runtime"] == "codex" and ("permission" in config or "opencode_config" in config):
+            raise ValueError(f"{role}: remove OpenCode-specific settings before moving to Codex")
     for key in ("workspace", "state_root", "worktree_root"):
         d[key] = str(Path(d[key]).expanduser().absolute())
     for alias, repo in d["repositories"].items():
@@ -95,7 +116,7 @@ def role_kind(p, role):
 
 
 def agent_name(p, role):
-    return p["roles"].get(role, {}).get("agent") or ("fleet-review" if role_kind(p, role) == "reviewer" else "fleet-" + role)
+    return p["roles"].get(role, {}).get("agent") or ("fleet-review" if role == "reviewer" else "fleet-" + role)
 
 
 def role_body(p, role):
@@ -152,7 +173,7 @@ def render(p, output):
         name = agent_name(p, role)
         runtime = config["runtime"]
         # Inspection copy only: deploy.py builds the installed permissions.
-        if role_kind(p, role) == "manager" and runtime == "codex":
+        if runtime == "codex":
             text = body
         else:
             text = front(p, role) + "\n" + body

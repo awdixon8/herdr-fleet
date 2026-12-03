@@ -17,7 +17,7 @@ class Deployment(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="fleet adapter ")
         self.home = Path(self.tmp.name)
-        self.profile = fleet.load(fleet.ROOT / "profiles/example.json")
+        self.profile = support.opencode_profile()
         self.profile.update(workspace=str(self.home / "code"), worktree_root=str(self.home / "code/worktrees"),
                             state_root=str(self.home / "state"))
         self.original = support.make_home(self.home, self.profile)
@@ -36,7 +36,7 @@ class Deployment(unittest.TestCase):
         self.assertIn("Read(**/secret)", settings["permissions"]["deny"])
         self.assertIn("*secret*", (self.home / ".config/opencode/agents/fleet-qwen.md").read_text())
         tester = (self.home / ".config/opencode/agents/fleet-test.md").read_text()
-        self.assertIn("\nmodel: openai/gpt-6.2-sol\nvariant: medium\n", deploy.frontmatter(tester))
+        self.assertIn("\nmodel: example/test-model\nvariant: medium\n", deploy.frontmatter(tester))
         self.assertIn('"*": deny', tester)
         # OpenCode matches an edit inside the worktree by its relative path.
         edit = tester.split("\n  edit:\n")[1].split("\n  bash:\n")[0]
@@ -173,10 +173,64 @@ class Deployment(unittest.TestCase):
         self.assertIn("# Manager", instructions.read_text())
         resumed = subprocess.run([*launch, "--session", "old-session"], env=env, capture_output=True,
                                  text=True, check=True).stdout.splitlines()
-        self.assertEqual(resumed[2:], ["resume", "old-session", *start[2:]])
+        self.assertEqual(resumed[2:], ["resume", *start[2:], "--", "old-session"])
         self.profile["roles"]["reviewer"]["runtime"] = "codex"
         with self.assertRaisesRegex(ValueError, "No install adapter for reviewer on codex"):
             deploy.plan(self.profile, path, self.home)
+
+    def test_grouped_profile_launches_codex_workers_in_their_assigned_checkouts(self):
+        raw = fleet.load(fleet.ROOT / "profiles/example.json")
+        for key in ("workspace", "worktree_root", "state_root"):
+            raw[key] = self.profile[key]
+        path = self.home / "profile.json"
+        fleet.save(path, raw)
+        profile = fleet.profile(path)
+        self.assertEqual([fleet.role_kind(profile, role) for role in ("qwen", "luna")],
+                         ["implementer", "implementer"])
+        deploy.deploy(profile, path, self.home, apply=True)
+        fake = self.home / "fakebin"
+        fake.mkdir()
+        codex = fake / "codex"
+        codex.write_text('#!/bin/sh\nprintf "%s\\n" "$PWD" "$@"\n')
+        codex.chmod(0o755)
+        env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}")
+
+        def launch(role, *args):
+            return subprocess.run([sys.executable, self.home / ".local/bin/fleet-role-launch", role, *args],
+                                  env=env, text=True, capture_output=True)
+
+        for role, model, heading in (("test", "gpt-6.2-sol", "# Test engineer"),
+                                     ("luna", "gpt-6-luna", "# Implementer")):
+            with self.subTest(role=role):
+                tree = Path(raw["worktree_root"]) / role / "repo"
+                tree.mkdir(parents=True)
+                self.assertIn("takes --cwd", launch(role).stderr)
+                self.assertIn("repository checkout", launch(role, "--cwd", tree).stderr)
+                (tree / ".git").write_text("gitdir: elsewhere\n")
+                started = launch(role, "--cwd", tree, "--session", "existing")
+                self.assertEqual(started.returncode, 0, started.stderr)
+                args = started.stdout.splitlines()
+                self.assertEqual(args[:2], [str(tree), "resume"])
+                self.assertEqual(args[args.index("--model") + 1], model)
+                self.assertEqual(args[args.index("--sandbox") + 1], "workspace-write")
+                self.assertEqual(args[args.index("--ask-for-approval") + 1], "never")
+                self.assertIn("sandbox_workspace_write.network_access=false", args)
+                self.assertIn(heading, (self.home / f".config/fleet-kit/fleet-{role}.md").read_text())
+                self.assertEqual(args[-2:], ["--", "existing"])
+        self.assertIn("Assigned role worktree", launch("test", "--cwd", tree).stderr)
+        raw["role_models"]["test"]["luna"] = raw["role_models"]["test"]["test"]
+        fleet.save(path, raw)
+        with self.assertRaisesRegex(ValueError, "Duplicate role name: luna"):
+            fleet.profile(path)
+
+    def test_opencode_model_change_preserves_existing_permissions(self):
+        config = self.profile["roles"]["qwen"]
+        config.update(model="local/another-model", effort="high")
+        target = self.home / ".config/opencode/agents/fleet-qwen.md"
+        head = deploy.frontmatter(deploy.plan(self.profile, self.home / "profile.json", self.home)[target])
+        self.assertIn("\nmodel: local/another-model\nvariant: high\n", head)
+        self.assertNotIn("example/model", head)
+        self.assertIn("'*secret*': deny", head)
 
     def test_launcher_starts_claude_roles_with_their_own_settings_and_no_prompts(self):
         profile = copy.deepcopy(self.profile)

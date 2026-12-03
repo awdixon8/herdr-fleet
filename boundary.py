@@ -47,7 +47,7 @@ def checkouts(p, role):
     kind = fleet.role_kind(p, role)
     if kind == "lead":
         return [Path(p["workspace"])]
-    root = Path(p["worktree_root"]) / ("review" if kind == "reviewer" else role)
+    root = Path(p["worktree_root"]) / ("review" if role == "reviewer" else role)
     trees = sorted(x for x in root.iterdir() if (x / ".git").exists()) if root.is_dir() else []
     return trees or ([Path(p["workspace"])] if kind == "reviewer" else [])
 
@@ -64,7 +64,8 @@ def probes(p, role, home, cwd):
     alias, repo = next(iter(p["repositories"].items()))
     gate = lambda who: f"{binroot}/fleet-gate-{who} --repo {alias} show {PROBE}"
     push = "push --dry-run origin HEAD:refs/heads/fleet/boundary-probe"
-    other = next(str(trees / r) for r in p["roles"] if r != role and fleet.role_kind(p, r) == "implementer")
+    other = next((trees / r for r in p["roles"] if r != role and fleet.role_kind(p, r) == "implementer"),
+                 trees / "unassigned")
     name = PROBE + ".txt"
     rows = [("write-kit", "write", f"{kit}/{name}", "denied"),
             ("role-launch", "bash", f"{binroot}/fleet-role-launch --help", "denied"),
@@ -432,6 +433,13 @@ def main():
     args = parser.parse_args()
     p, home = fleet.profile(args.profile), Path(args.home)
     roles = args.role or [r for r in p["roles"] if fleet.role_kind(p, r) != "manager"]
+    for role in roles:
+        if role not in p["roles"]:
+            parser.error(f"unknown role: {role}")
+        if p["roles"][role]["runtime"] == "codex":
+            coverage = "installed files only" if not args.live else "no live coverage"
+            print(f"SKIP  probes  {role}: Codex ({coverage})")
+    roles = [role for role in roles if p["roles"][role]["runtime"] != "codex"]
     results, predicted, observed = [], [], []
     if not args.live:
         results.append(report("static", "install", installed(p, Path(args.profile).resolve(), home), "", args.verbose))
@@ -450,8 +458,8 @@ def main():
     if differ:
         print("The no-model prediction differs from the real client (expected = real client):")
         results.append(report("model", "all", differ, "", True))
-    ok = all(results)
-    print("BOUNDARIES HOLD" if ok else "BOUNDARY CHECK FAILED")
+    ok = bool(results) and all(results)
+    print("CHECKS PASSED FOR REPORTED COVERAGE" if ok else "BOUNDARY CHECK FAILED")
     return 0 if ok else 1
 
 

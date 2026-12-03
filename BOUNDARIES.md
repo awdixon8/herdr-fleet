@@ -5,6 +5,7 @@
 | Exact commit/base/head/test checks | fleet gate + Git fast-forward rule | Only when the gate is used |
 | Serial gate invocation | exclusive local directory lock + Git final update | Other machines may act; Git still rejects divergent main |
 | Role-specific CLI/tool grants | Claude/OpenCode runtime | Same-OS-user arbitrary shell can bypass file restrictions |
+| Codex worker sandbox | Workspace-write, no additional writable roots or shell network, approvals disabled | Test-only edits and command restrictions rely on role instructions and delivery scope checks |
 | Test-author/implementer/reviewer separation | recorded distinct session IDs + review gate | Claims aren't cryptographic proof of independent thought |
 | Protected policy/config paths | native edit/shell restrictions | Read-only chmod alone is not security against owner |
 | GitHub branch protection/queue | repository server, if configured | Never claim enabled until checked |

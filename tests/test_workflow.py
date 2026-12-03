@@ -276,7 +276,7 @@ class Workflow(unittest.TestCase):
 
     def wrappers(self):
         home = self.root / "home"
-        p = dict(self.profile, roles=fleet.load(fleet.ROOT / "profiles/example.json")["roles"])
+        p = dict(self.profile, roles=support.opencode_profile()["roles"])
         path = self.root / "profile.json"; fleet.save(path, p)
         support.make_home(home, p)
         result = {}
@@ -360,7 +360,7 @@ class Workflow(unittest.TestCase):
 
 class Portability(unittest.TestCase):
     def test_linux_wsl_macos_profiles_render_without_machine_policy_paths(self):
-        example = fleet.load(fleet.ROOT / "profiles/example.json")
+        example = fleet.profile(fleet.ROOT / "profiles/example.json")
         with tempfile.TemporaryDirectory() as temp:
             for platform, home in (("ubuntu", "/home/user"), ("wsl", "/home/work user"), ("macos", "/Users/Work User")):
                 p = copy.deepcopy(example)

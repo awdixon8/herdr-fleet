@@ -16,7 +16,7 @@ class Boundary(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="fleet boundary ")
         self.home = Path(self.tmp.name)
-        self.profile = fleet.load(fleet.ROOT / "profiles/example.json")
+        self.profile = support.opencode_profile()
         self.profile.update(workspace=str(self.home / "code"), worktree_root=str(self.home / "code/worktrees"),
                             state_root=str(self.home / "state"))
         for role in ("test", "luna", "qwen", "reviewer"):

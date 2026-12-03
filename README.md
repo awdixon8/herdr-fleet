@@ -18,10 +18,9 @@ is required by the portable workflow. Windows means a WSL terminal, not native c
 5. `python3 deploy.py --profile profiles/local.json` lists what would be installed
    (before/after hashes, nothing written); add `--apply` to install. See
    [docs/INSTALL.md](docs/INSTALL.md). Restart the affected clients afterwards.
-6. `python3 check.py --profile profiles/local.json` runs the kit tests, confirms
-   the installed files are what the installer would write, and checks that each
-   role is allowed and refused what the kit intends, first from its loaded rules
-   and then against the real clients (`--static` skips the model calls). Run it
+6. `python3 check.py --profile profiles/local.json` runs the kit tests, verifies
+   installed files, and probes the Claude Code and OpenCode permission rules
+   (`--static` skips the model calls). Run it
    after every install or permission change; see
    [docs/BOUNDARY-CHECK.md](docs/BOUNDARY-CHECK.md).
 7. Start each role with `fleet-role-launch <role>`; see [docs/INSTALL.md](docs/INSTALL.md).
@@ -42,12 +41,19 @@ are illustrative, not proof of client availability on another computer.
 | Paths, runtimes, models, repositories, CI job names | `profiles/local*.json` | no |
 | Machine and project rules (board, launchers, pinned experiments) | overlay folder named by the profile's `overlays` key: `shared.md` and `<role>.md` | no |
 
-Any role name that is not itself a kind is an implementer; add as many as the
-machine has. Set `"kind"` on a role to override.
+## Assign models to roles
 
-The example routes interactive planning and evidence summaries to the Codex
-manager, tests and implementation to OpenCode, and delivery and independent
-review to the Claude lead and reviewer. Keep the local implementer on bounded
+In [profiles/example.json](profiles/example.json), `role_models` groups named
+workers under `manager`, `lead`, `reviewer`, `test`, and `implementer`. Each
+worker has a `runtime`, `model`, and optional `effort`. Change a worker's
+assignment in place to keep its launcher name, worktree, and overlay. Add a second
+name under the same role to run another model with the same role instructions.
+Worker names are unique across the fleet. The installer accepts older profiles
+with a flat `roles` map too.
+
+The example runs the manager and test author in Codex, and lists two
+implementers under one role. One runs GPT-6 Luna in Codex and the other runs
+a local model in OpenCode. The lead and reviewer use Claude Code. Keep the local implementer on bounded
 cards it can verify with a focused check. Use the ChatGPT writer for broader
 changes and the separate ChatGPT test-author session for acceptance tests. Check
 short-window and weekly usage before dispatch and in the retro. Compare accepted

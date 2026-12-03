@@ -8,6 +8,13 @@ import fleet
 AGENT = "---\nmodel: example/model\npermission:\n  edit:\n    '*secret*': deny\n  bash:\n    '* push*': deny\n  task: deny\n---\nold body\n"
 
 
+def opencode_profile():
+    profile = fleet.profile(fleet.ROOT / "profiles/example.json")
+    profile["roles"]["test"].update(runtime="opencode", model="example/test-model")
+    profile["roles"]["luna"].update(runtime="opencode", model="example/other-writer")
+    return profile
+
+
 def machine_words():
     """Text that names this machine or its projects: the home folder and the repositories in the ignored local profiles.
 

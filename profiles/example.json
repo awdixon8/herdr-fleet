@@ -6,13 +6,23 @@
   "state_root": "~/.local/share/fleet-kit",
   "worktree_root": "~/code/worktrees",
   "overlays": "local",
-  "roles": {
-    "manager": {"runtime": "codex", "model": "gpt-6.2-sol", "effort": "medium"},
-    "lead": {"runtime": "claude", "model": "claude-sonnet-5-5", "effort": "medium"},
-    "reviewer": {"runtime": "claude", "model": "claude-opus-5-5", "effort": "high"},
-    "test": {"runtime": "opencode", "model": "openai/gpt-6.2-sol", "effort": "medium"},
-    "luna": {"runtime": "opencode", "model": "openai/gpt-6-luna", "effort": "medium"},
-    "qwen": {"runtime": "opencode", "model": "local/qwen-coder", "effort": null}
+  "role_models": {
+    "manager": {
+      "manager": {"runtime": "codex", "model": "gpt-6.2-sol", "effort": "medium"}
+    },
+    "lead": {
+      "lead": {"runtime": "claude", "model": "claude-sonnet-5-5", "effort": "medium"}
+    },
+    "reviewer": {
+      "reviewer": {"runtime": "claude", "model": "claude-opus-5-5", "effort": "high"}
+    },
+    "test": {
+      "test": {"runtime": "codex", "model": "gpt-6.2-sol", "effort": "medium"}
+    },
+    "implementer": {
+      "luna": {"runtime": "codex", "model": "gpt-6-luna", "effort": "medium"},
+      "qwen": {"runtime": "opencode", "model": "local/qwen-coder", "effort": null}
+    }
   },
   "repositories": {
     "example": {"path": "~/code/example", "remote": "origin", "github": "OWNER/example", "base": "main", "required_checks": ["test"]}

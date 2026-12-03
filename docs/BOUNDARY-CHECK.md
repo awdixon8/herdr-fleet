@@ -100,6 +100,9 @@ python3 boundary.py --profile trial.json --home /tmp/trial-home
 
 ## Limits
 
+- Codex roles are covered by the installed-file check. The Claude Code and
+  OpenCode permission probes do not measure Codex sandbox behavior. The checker
+  reports this coverage explicitly.
 - File probes go through the client's file tools. A role whose shell is allowed
   can still read and write files with shell commands; for writes that is caught
   later by the gate's scope check and the lead's pre-push check, not here.
